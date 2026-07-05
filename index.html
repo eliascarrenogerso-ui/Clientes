@@ -165,8 +165,7 @@
                             <th>Acciones</th>
                         </tr>
                     </thead>
-                    <tbody id="client-table-body">
-                        </tbody>
+                    <tbody id="client-table-body"></tbody>
                 </table>
             </div>
         </div>
@@ -186,8 +185,7 @@
                         <th>Fecha de Eliminación</th>
                     </tr>
                 </thead>
-                <tbody id="history-table-body">
-                    </tbody>
+                <tbody id="history-table-body"></tbody>
             </table>
         </div>
     </div>
@@ -196,12 +194,12 @@
 <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
     import { 
-        getFirestore, collection, addDoc, doc, updateDoc, deleteDoc, onSnapshot, query, orderBy 
+        getFirestore, collection, addDoc, doc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp 
     } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
-    // Configuración usando tus datos de proyecto
+    // Configuración
     const firebaseConfig = {
-        apiKey: "AQUI_VA_TU_API_KEY", // <-- REEMPLAZA ESTO CON TU API KEY REAL
+        apiKey: "AQUI_VA_TU_API_KEY", 
         authDomain: "control-de-imc.firebaseapp.com",
         projectId: "control-de-imc",
         storageBucket: "control-de-imc.firebasestorage.app",
@@ -237,12 +235,10 @@
 
     // --- ACCIÓN MOSTRAR/OCULTAR HISTORIAL ---
     toggleHistoryBtn.addEventListener("click", () => {
-        if (historyCard.style.display === "block") {
-            historyCard.style.display = "none";
-            toggleHistoryBtn.textContent = "📜 Mostrar Historial de Borrados";
-        } else {
-            historyCard.style.display = "block";
-            toggleHistoryBtn.textContent = "🙈 Ocultar Historial de Borrados";
+        const isHidden = historyCard.style.display !== "block";
+        historyCard.style.display = isHidden ? "block" : "none";
+        toggleHistoryBtn.textContent = isHidden ? "🙈 Ocultar Historial de Borrados" : "📜 Mostrar Historial de Borrados";
+        if (isHidden) {
             historyCard.scrollIntoView({ behavior: 'smooth' });
         }
     });
@@ -261,11 +257,9 @@
 
         try {
             if (id) {
-                // Actualizar documento existente
                 const docRef = doc(db, "clientes", id);
                 await updateDoc(docRef, clienteData);
             } else {
-                // Crear nuevo documento
                 await addDoc(clientesRef, clienteData);
             }
             form.reset();
@@ -296,10 +290,11 @@
         renderClientes();
     });
 
-    // --- RENDERIZADO Y BUSCADOR INTEGRADOR ---
+    // --- RENDERIZADO Y BUSCADOR SEGURO ---
     function renderClientes() {
         const queryText = searchInput.value.toLowerCase();
         clientTableBody.innerHTML = "";
+        const fragment = document.createDocumentFragment();
 
         listaClientes.forEach((c) => {
             if (c.nombre.toLowerCase().includes(queryText) || 
@@ -307,23 +302,36 @@
                 c.email.toLowerCase().includes(queryText)) {
                 
                 const tr = document.createElement("tr");
-                tr.innerHTML = `
-                    <td>${c.nombre}</td>
-                    <td>${c.telefono}</td>
-                    <td>${c.email}</td>
-                    <td class="actions">
-                        <button class="btn-secondary btn-edit" data-id="${c.id}">Editar</button>
-                        <button class="btn-danger btn-delete" data-id="${c.id}">Eliminar</button>
-                    </td>
+
+                // Inyección segura de strings para evitar XSS
+                const tdNombre = document.createElement("td");
+                tdNombre.textContent = c.nombre;
+                const tdTelefono = document.createElement("td");
+                tdTelefono.textContent = c.telefono;
+                const tdEmail = document.createElement("td");
+                tdEmail.textContent = c.email;
+
+                const tdActions = document.createElement("td");
+                tdActions.className = "actions";
+                tdActions.innerHTML = `
+                    <button class="btn-secondary btn-edit" data-id="${c.id}">Editar</button>
+                    <button class="btn-danger btn-delete" data-id="${c.id}">Eliminar</button>
                 `;
-                clientTableBody.appendChild(tr);
+
+                tr.appendChild(tdNombre);
+                tr.appendChild(tdTelefono);
+                tr.appendChild(tdEmail);
+                tr.appendChild(tdActions);
+                
+                fragment.appendChild(tr);
             }
         });
+        clientTableBody.appendChild(fragment);
     }
 
     searchInput.addEventListener("input", renderClientes);
 
-    // --- MANEJO DE EVENTOS EN LA TABLA (EDITAR / ELIMINAR) ---
+    // --- MANEJO DE EVENTOS EN LA TABLA ---
     clientTableBody.addEventListener("click", async (e) => {
         const id = e.target.getAttribute("data-id");
         if (!id) return;
@@ -342,22 +350,20 @@
                 window.scrollTo({ top: 0, behavior: 'smooth' });
             }
         } 
-        
         else if (e.target.classList.contains("btn-delete")) {
             if (!confirm("¿Estás seguro de que deseas eliminar este cliente?")) return;
 
             const clienteAEliminar = listaClientes.find(c => c.id === id);
             if (clienteAEliminar) {
                 try {
-                    // 1. Clonar registro en la colección "historial"
+                    // Copiar al historial usando ServerTimestamp
                     await addDoc(historialRef, {
                         nombre: clienteAEliminar.nombre,
                         telefono: clienteAEliminar.telefono,
                         email: clienteAEliminar.email,
-                        fechaEliminado: new Date().toLocaleString()
+                        fechaEliminado: serverTimestamp()
                     });
 
-                    // 2. Destruir el documento original en la colección "clientes"
                     const docRef = doc(db, "clientes", id);
                     await deleteDoc(docRef);
                 } catch (error) {
@@ -367,28 +373,37 @@
         }
     });
 
-    // --- ESCUCHA EN TIEMPO REAL: HISTORIAL DE BORRADOS ---
-    onSnapshot(historialRef, (snapshot) => {
+    // --- ESCUCHA EN TIEMPO REAL: HISTORIAL ORDENADO DESDE FIRESTORE ---
+    const qHistorial = query(historialRef, orderBy("fechaEliminado", "desc"));
+    
+    onSnapshot(qHistorial, (snapshot) => {
         historyTableBody.innerHTML = "";
-        let registrosHistorial = [];
+        const fragment = document.createDocumentFragment();
         
         snapshot.forEach((doc) => {
-            registrosHistorial.push(doc.data());
-        });
-
-        // Mostrar los eliminados agregados recientemente en la parte superior
-        registrosHistorial.reverse();
-
-        registrosHistorial.forEach((h) => {
+            const h = doc.data();
             const tr = document.createElement("tr");
-            tr.innerHTML = `
-                <td>${h.nombre}</td>
-                <td>${h.telefono}</td>
-                <td>${h.email}</td>
-                <td><small>${h.fechaEliminado}</small></td>
-            `;
-            historyTableBody.appendChild(tr);
+
+            const tdNombre = document.createElement("td");
+            tdNombre.textContent = h.nombre;
+            const tdTelefono = document.createElement("td");
+            tdTelefono.textContent = h.telefono;
+            const tdEmail = document.createElement("td");
+            tdEmail.textContent = h.email;
+
+            const tdFecha = document.createElement("td");
+            // Formatear la fecha del servidor si ya está disponible
+            const dateObj = h.fechaEliminado ? h.fechaEliminado.toDate() : new Date();
+            tdFecha.innerHTML = `<small>${dateObj.toLocaleString()}</small>`;
+
+            tr.appendChild(tdNombre);
+            tr.appendChild(tdTelefono);
+            tr.appendChild(tdEmail);
+            tr.appendChild(tdFecha);
+
+            fragment.appendChild(tr);
         });
+        historyTableBody.appendChild(fragment);
     });
 </script>
 </body>
