@@ -126,7 +126,7 @@
 <body>
 
 <div class="container">
-    <h1>Sistema de Gestión de Clientes</h1>
+    <h1>Sistema de Gestión de Clientes (Firebase)</h1>
 
     <div class="grid">
         <div class="card">
@@ -194,14 +194,15 @@
 </div>
 
 <script type="module">
+    // Importar los módulos necesarios de Firebase v10
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
     import { 
         getFirestore, collection, addDoc, doc, updateDoc, deleteDoc, onSnapshot, query, orderBy 
     } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
-    // Configuración usando tus datos de proyecto
+    // Tu configuración de Firebase proporcionada
     const firebaseConfig = {
-        apiKey: "AQUI_VA_TU_API_KEY", // <-- REEMPLAZA ESTO CON TU API KEY REAL
+        apiKey: "AIzaSyD5B_7VBJj8uAUlqP3nh6m3XDo8E1IFsts",
         authDomain: "control-de-imc.firebaseapp.com",
         projectId: "control-de-imc",
         storageBucket: "control-de-imc.firebasestorage.app",
@@ -210,11 +211,11 @@
         measurementId: "G-PJ5J7MWKS1"
     };
 
-    // Inicialización
+    // Inicializar Firebase y Firestore
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
 
-    // Referencias a colecciones de Firestore
+    // Referencias a colecciones de Firebase
     const clientesRef = collection(db, "clientes");
     const historialRef = collection(db, "historial");
 
@@ -226,170 +227,4 @@
     const emailInput = document.getElementById("email");
     const submitBtn = document.getElementById("btn-submit");
     const cancelBtn = document.getElementById("btn-cancel");
-    const searchInput = document.getElementById("search");
-    const clientTableBody = document.getElementById("client-table-body");
-    const historyTableBody = document.getElementById("history-table-body");
-    const formTitle = document.getElementById("form-title");
-    const toggleHistoryBtn = document.getElementById("btn-toggle-history");
-    const historyCard = document.getElementById("history-card");
-
-    let listaClientes = [];
-
-    // --- ACCIÓN MOSTRAR/OCULTAR HISTORIAL ---
-    toggleHistoryBtn.addEventListener("click", () => {
-        if (historyCard.style.display === "block") {
-            historyCard.style.display = "none";
-            toggleHistoryBtn.textContent = "📜 Mostrar Historial de Borrados";
-        } else {
-            historyCard.style.display = "block";
-            toggleHistoryBtn.textContent = "🙈 Ocultar Historial de Borrados";
-            historyCard.scrollIntoView({ behavior: 'smooth' });
-        }
-    });
-
-    // --- GUARDAR / MODIFICAR ---
-    form.addEventListener("submit", async (e) => {
-        e.preventDefault();
-
-        const clienteData = {
-            nombre: nombreInput.value.trim(),
-            telefono: telefonoInput.value.trim(),
-            email: emailInput.value.trim()
-        };
-
-        const id = idInput.value;
-
-        try {
-            if (id) {
-                // Actualizar documento existente
-                const docRef = doc(db, "clientes", id);
-                await updateDoc(docRef, clienteData);
-            } else {
-                // Crear nuevo documento
-                await addDoc(clientesRef, clienteData);
-            }
-            form.reset();
-            resetFormState();
-        } catch (error) {
-            console.error("Error al procesar la operación:", error);
-        }
-    });
-
-    cancelBtn.addEventListener("click", () => {
-        form.reset();
-        resetFormState();
-    });
-
-    function resetFormState() {
-        idInput.value = "";
-        formTitle.textContent = "Añadir Cliente";
-        submitBtn.textContent = "Guardar Cliente";
-        cancelBtn.style.display = "none";
-    }
-
-    // --- ESCUCHA EN TIEMPO REAL: TABLA GENERAL ---
-    onSnapshot(clientesRef, (snapshot) => {
-        listaClientes = [];
-        snapshot.forEach((doc) => {
-            listaClientes.push({ id: doc.id, ...doc.data() });
-        });
-        renderClientes();
-    });
-
-    // --- RENDERIZADO Y BUSCADOR INTEGRADOR ---
-    function renderClientes() {
-        const queryText = searchInput.value.toLowerCase();
-        clientTableBody.innerHTML = "";
-
-        listaClientes.forEach((c) => {
-            if (c.nombre.toLowerCase().includes(queryText) || 
-                c.telefono.toLowerCase().includes(queryText) || 
-                c.email.toLowerCase().includes(queryText)) {
-                
-                const tr = document.createElement("tr");
-                tr.innerHTML = `
-                    <td>${c.nombre}</td>
-                    <td>${c.telefono}</td>
-                    <td>${c.email}</td>
-                    <td class="actions">
-                        <button class="btn-secondary btn-edit" data-id="${c.id}">Editar</button>
-                        <button class="btn-danger btn-delete" data-id="${c.id}">Eliminar</button>
-                    </td>
-                `;
-                clientTableBody.appendChild(tr);
-            }
-        });
-    }
-
-    searchInput.addEventListener("input", renderClientes);
-
-    // --- MANEJO DE EVENTOS EN LA TABLA (EDITAR / ELIMINAR) ---
-    clientTableBody.addEventListener("click", async (e) => {
-        const id = e.target.getAttribute("data-id");
-        if (!id) return;
-
-        if (e.target.classList.contains("btn-edit")) {
-            const cliente = listaClientes.find(c => c.id === id);
-            if (cliente) {
-                idInput.value = cliente.id;
-                nombreInput.value = cliente.nombre;
-                telefonoInput.value = cliente.telefono;
-                emailInput.value = cliente.email;
-
-                formTitle.textContent = "Modificar Cliente";
-                submitBtn.textContent = "Actualizar Cambios";
-                cancelBtn.style.display = "block";
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-            }
-        } 
-        
-        else if (e.target.classList.contains("btn-delete")) {
-            if (!confirm("¿Estás seguro de que deseas eliminar este cliente?")) return;
-
-            const clienteAEliminar = listaClientes.find(c => c.id === id);
-            if (clienteAEliminar) {
-                try {
-                    // 1. Clonar registro en la colección "historial"
-                    await addDoc(historialRef, {
-                        nombre: clienteAEliminar.nombre,
-                        telefono: clienteAEliminar.telefono,
-                        email: clienteAEliminar.email,
-                        fechaEliminado: new Date().toLocaleString()
-                    });
-
-                    // 2. Destruir el documento original en la colección "clientes"
-                    const docRef = doc(db, "clientes", id);
-                    await deleteDoc(docRef);
-                } catch (error) {
-                    console.error("Error durante el proceso de baja:", error);
-                }
-            }
-        }
-    });
-
-    // --- ESCUCHA EN TIEMPO REAL: HISTORIAL DE BORRADOS ---
-    onSnapshot(historialRef, (snapshot) => {
-        historyTableBody.innerHTML = "";
-        let registrosHistorial = [];
-        
-        snapshot.forEach((doc) => {
-            registrosHistorial.push(doc.data());
-        });
-
-        // Mostrar los eliminados agregados recientemente en la parte superior
-        registrosHistorial.reverse();
-
-        registrosHistorial.forEach((h) => {
-            const tr = document.createElement("tr");
-            tr.innerHTML = `
-                <td>${h.nombre}</td>
-                <td>${h.telefono}</td>
-                <td>${h.email}</td>
-                <td><small>${h.fechaEliminado}</small></td>
-            `;
-            historyTableBody.appendChild(tr);
-        });
-    });
-</script>
-</body>
-</html>
+    const searchInput = document.
